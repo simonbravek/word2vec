@@ -11,18 +11,25 @@ import numpy as np
 from nltk.corpus import brown
 from tqdm import tqdm
 
+# Single RNG instance (faster, reproducible if seeded)
+rng = np.random.default_rng()
+
 # Hyper-parameters
+F32 = np.float32
+ONE = F32(1.0)
+
 MAX_VOCAB_SIZE = 10_000
 UNKNOWN_TOKEN = "<UNK>"
 SUBSAMPLING_THRESHOLD = 1e-5
 EMBED_DIM = 100
 MAX_WINDOW = 5
-LEARNING_RATE = 0.05
+LEARNING_RATE = F32(0.05)
 EPOCHS = 1
 NEGATIVE_CONTEXT = 5
 LINEARISER_POWER = 0.75
 INIT_SCALE = 1 / np.sqrt(EMBED_DIM)
 PLOT_BATCH = 10_000
+
 
 # Prepare and clean data
 valid_characters = re.compile(r"^[a-z']+$")
@@ -43,7 +50,7 @@ vocab_counts = word_counts.most_common(MAX_VOCAB_SIZE - 1) + [(UNKNOWN_TOKEN, 1)
 
 # Make an indexed dictionary
 vocab, counts = map(list, zip(*vocab_counts))
-counts = np.array(counts)
+counts = np.asarray(counts, dtype=np.int64)
 
 id_to_word = []
 word_to_id = {}
@@ -65,58 +72,40 @@ encoded_words = np.fromiter(
 # Subsampling to eliminate frequent words randomly
 # Could also be done once every epoch or iteration to improve data diversity
 def subsample(words, counts, threshold=SUBSAMPLING_THRESHOLD):
-    frequencies = np.array(counts / counts.sum())
-    probabilities = 1 - np.sqrt(threshold / frequencies)
-    mask = np.random.rand(words.size) > probabilities[words]
+    freqs = counts.astype(F32)
+    frequencies = freqs / freqs.sum(dtype=F32)
+    probabilities = ONE - np.sqrt(F32(threshold) / frequencies)
+    mask = rng.random(words.size, dtype=F32) > probabilities[words]
     return words[mask]
 
 
 # Negative subsampling
-p = counts.astype(np.float64) ** LINEARISER_POWER
-p /= p.sum()
-cdf = np.cumsum(p)
+p = np.power(counts.astype(F32), F32(LINEARISER_POWER)).astype(F32, copy=False)
+p /= p.sum(dtype=F32)
+cdf = np.cumsum(p, dtype=F32)
+cdf[-1] = ONE
 
 
 def sample_negatives(K, forbid_ids):
-    while True:
-        negs = np.searchsorted(cdf, np.random.rand(K))
-        if not np.isin(forbid_ids, negs).any():
-            return negs
-
-
-def sample_negatives2(K, forbid_ids):
-    negs = np.empty(K, dtype=np.int32)
-    filled = 0
-    forbid = np.asarray(tuple(forbid_ids), dtype=np.int32)
-    forbid_n = forbid.size
-    # Vectorized inverse-CDF sampling: draw candidates in batches, filter out
-    # forbidden ids, and only loop if we didn't get enough samples.
-    while filled < K:
-        remaining = K - filled
-        draw_n = max(32, remaining * 4)
-        r = np.random.rand(draw_n)
-        cand = np.searchsorted(cdf, r).astype(np.int32, copy=False)
-        if forbid_n == 1:
-            cand = cand[cand != forbid[0]]
-        elif forbid_n == 2:
-            cand = cand[(cand != forbid[0]) & (cand != forbid[1])]
-        elif forbid_n > 2:
-            cand = cand[~np.isin(cand, forbid)]
-        take = min(remaining, cand.size)
-        if take:
-            negs[filled : filled + take] = cand[:take]
-            filled += take
+    center, target = forbid_ids
+    negs = np.searchsorted(cdf, rng.random(K, dtype=F32)).astype(np.int32)
+    bad = (negs == center) | (negs == target)
+    while bad.any():
+        negs[bad] = np.searchsorted(cdf, rng.random(bad.sum(), dtype=F32)).astype(
+            np.int32
+        )
+        bad = (negs == center) | (negs == target)
     return negs
 
 
 def sigmoid(x):
-    return 1 / (1 + np.exp(-x))
+    return ONE / (ONE + np.exp(-x))
 
 
 V = len(vocab)
 D = EMBED_DIM
-w_in = 0.01 * np.random.randn(V, D)
-w_out = 0.01 * np.random.randn(V, D)
+w_in = (F32(0.01) * rng.standard_normal((V, D), dtype=F32)).astype(F32, copy=False)
+w_out = (F32(0.01) * rng.standard_normal((V, D), dtype=F32)).astype(F32, copy=False)
 
 # Epoch
 loss_history = []
@@ -127,7 +116,7 @@ for epoch in tqdm(range(EPOCHS), leave=False):
     training_words = subsample(encoded_words, counts)
     for i in tqdm(range(len(training_words)), leave=False):
         center = training_words[i]
-        window = np.random.randint(1, NEGATIVE_CONTEXT + 1)
+        window = rng.integers(1, NEGATIVE_CONTEXT + 1)
         left = max(0, i - window)
         right = min(len(training_words), i + window + 1)
         for j in range(left, right):
@@ -135,15 +124,15 @@ for epoch in tqdm(range(EPOCHS), leave=False):
                 continue
 
             target = training_words[j]
-            negs = sample_negatives2(NEGATIVE_CONTEXT, (center, target))
+            negs = sample_negatives(NEGATIVE_CONTEXT, (center, target))
 
             # Forward pass
             s = sigmoid(w_in[center] @ w_out[target])
             n = sigmoid(w_in[center] @ w_out[negs].T)
 
-            pos_out_grad = LEARNING_RATE * (s - 1) * w_in[center]
+            pos_out_grad = LEARNING_RATE * (s - ONE) * w_in[center]
             neg_out_grad = LEARNING_RATE * np.outer(n, w_in[center])
-            pos_in_grad = LEARNING_RATE * ((s - 1) * w_out[target] + n @ w_out[negs])
+            pos_in_grad = LEARNING_RATE * ((s - ONE) * w_out[target] + n @ w_out[negs])
 
             w_out[target] -= pos_out_grad
             np.subtract.at(w_out, negs, neg_out_grad)
@@ -151,7 +140,7 @@ for epoch in tqdm(range(EPOCHS), leave=False):
 
             step = epoch * len(training_words) + i
             if (step % PLOT_BATCH == 0) and (step != last_logged_step):
-                loss = -np.log(s) - np.sum(np.log(1 - n))
+                loss = -np.log(s) - np.sum(np.log(ONE - n))
                 loss_history.append(loss)
                 center_iterations.append(step + 1)
                 last_logged_step = step
