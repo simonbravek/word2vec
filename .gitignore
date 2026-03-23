@@ -1,6 +1,9 @@
 # Cache and system files
 __pycache__/
 .pytest_cache/
+build/
+dist/
+*.egg-info/
 .DS_Store
 .env*
 *.log
