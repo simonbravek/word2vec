@@ -13,17 +13,19 @@ from word2vec import (
 
 
 def main() -> None:
-    CorpVocab = CorpusVocabulary(
+    corpus_vocabulary = CorpusVocabulary(
         chain(brown.words(), reuters.words(), gutenberg.words())
     )
 
-    Trainer = Word2VecTrainer(CorpVocab)
-    Trainer.train(cfg.EPOCHS)
+    w2v_trainer = Word2VecTrainer(corpus_vocabulary)
+    w2v_trainer.train(cfg.EPOCHS)
 
     cfg.OUTPUT.mkdir(parents=True, exist_ok=True)
-    save_weights(cfg.OUTPUT / "vectors.txt", CorpVocab.vocab, Trainer.w_in)
-    save_loss(cfg.OUTPUT / "loss_history.txt", Trainer.loss_history)
-    plot_history(cfg.OUTPUT / "loss_plot.png", Trainer.iterations, Trainer.loss_history)
+    save_weights(cfg.OUTPUT / "vectors.txt", corpus_vocabulary.vocab, w2v_trainer.w_in)
+    save_loss(cfg.OUTPUT / "loss_history.txt", w2v_trainer.loss_history)
+    plot_history(
+        cfg.OUTPUT / "loss_plot.png", w2v_trainer.iterations, w2v_trainer.loss_history
+    )
 
 
 if __name__ == "__main__":

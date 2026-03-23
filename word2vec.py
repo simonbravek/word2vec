@@ -74,16 +74,16 @@ class Word2VecTrainer:
     Skip-gram with negative sampling
     """
 
-    def __init__(self, CorpVocab: CorpusVocabulary):
+    def __init__(self, corpus_vocabulary: CorpusVocabulary):
 
-        self.CorpVocab = CorpVocab
+        self.corpus_vocabulary = corpus_vocabulary
 
         self.w_in = np.float32(0.01) * cfg.RNG.standard_normal(
-            (CorpVocab.vocab_length, cfg.VECTOR_DIM), dtype=np.float32
+            (self.corpus_vocabulary.vocab_length, cfg.VECTOR_DIM), dtype=np.float32
         )
 
         self.w_out = np.float32(0.01) * cfg.RNG.standard_normal(
-            (CorpVocab.vocab_length, cfg.VECTOR_DIM), dtype=np.float32
+            (self.corpus_vocabulary.vocab_length, cfg.VECTOR_DIM), dtype=np.float32
         )
 
         self.loss_history = []
@@ -96,7 +96,7 @@ class Word2VecTrainer:
         word_count = 0
 
         for _ in tqdm(range(epochs), leave=False):
-            training_words = self.CorpVocab.subsample()
+            training_words = self.corpus_vocabulary.subsample()
             total_words = max(1, epochs * len(training_words))
             for i in tqdm(range(len(training_words)), leave=False):
                 # Linear learning-rate decay (word2vec uses a linear schedule).
@@ -117,7 +117,9 @@ class Word2VecTrainer:
 
                     target = training_words[j]
                     negs = sample_negatives(
-                        cfg.NEGATIVE_CONTEXT, (center, target), self.CorpVocab.cdf
+                        cfg.NEGATIVE_CONTEXT,
+                        (center, target),
+                        self.corpus_vocabulary.cdf,
                     )
 
                     # Forward pass
