@@ -43,7 +43,7 @@ Token preprocessing in `word2vec.py`:
 Setup
 -----------------------
 
-This project targets Python 3.14.
+This project targets Python >=3.11 (tested on 3.14).
 
 ### Option A: Install with `uv` (fast, uses `uv.lock`)
 
@@ -55,8 +55,7 @@ uv sync
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -U pip
-python -m pip install .
+python -m pip install $(python -c "import tomllib, pathlib; d=tomllib.loads(pathlib.Path('pyproject.toml').read_text()); print(' '.join(d['project']['dependencies']))")
 ```
 
 Outputs

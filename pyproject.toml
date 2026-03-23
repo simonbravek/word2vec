@@ -3,7 +3,7 @@ name = "word2vec"
 version = "0.1.0"
 description = "Skip-gram, negative sampling word2vec implementation. "
 readme = "README.md"
-requires-python = "3.14"
+requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26,<3",
     "nltk>=3.9,<4",

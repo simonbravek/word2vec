@@ -1,6 +1,5 @@
 import re
 from collections import Counter
-from typing import Generator
 
 import matplotlib.pyplot as plt
 import numpy as np
