@@ -1,3 +1,5 @@
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
 Word2Vec (NumPy)
 ===============
 
@@ -25,45 +27,35 @@ The default training corpus is built from these NLTK corpora:
 
 `main.py` loads tokens using `nltk.corpus.{brown,reuters,gutenberg}.words()` and concatenates them.
 
+Download the datasets for training using:
+```bash
+source .venv/bin/activate.sh
+python3 -c "import nltk; nltk.download('brown'); nltk.download('reuters'); nltk.download('gutenberg')"
+python3 main.py
+```
+
 Token preprocessing in `word2vec.py`:
 
 - lowercasing + `strip()`
 - keeps only tokens matching `^[a-z']+$`
 - keeps the top `max_size - 1` tokens by frequency and maps the rest to `<UNK>`
 
-Reproducibility / Setup
+Setup
 -----------------------
 
-1) Create and activate a virtual environment (example):
+This project targets Python 3.11+.
+
+### Option A: Install with `uv` (fast, uses `uv.lock`)
 
 ```bash
-python -m venv venv
-source venv/bin/activate
+uv sync
 ```
 
-2) Install dependencies:
-
+### Option B: Install with `pip` (no `uv` required)
 ```bash
-python -m pip install -U pip
-python -m pip install numpy nltk tqdm matplotlib
-```
-
-3) Download required NLTK corpora:
-
-```bash
-python -c "import nltk; nltk.download('brown'); nltk.download('reuters'); nltk.download('gutenberg')"
-```
-
-4) Create the output directory (it is gitignored):
-
-```bash
-mkdir -p output
-```
-
-5) Run training:
-
-```bash
-python main.py
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -e 
 ```
 
 Outputs

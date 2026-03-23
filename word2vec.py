@@ -11,14 +11,13 @@ import config as cfg
 ONE = np.float32(1.0)
 
 
-# the ' problen to solve I'm
 class CorpusVocabulary:
     """
     Prepares the whole corpus into the data form I need
     """
 
     def __init__(self, raw_tokens, max_size: int = 10_000, unk_token: str = "<UNK>"):
-        valid_characters = re.compile(r"^[a-z']+$")
+        valid_characters = re.compile(r"^[a-z]+(?:'[a-z]+)*$")
         all_counts = Counter()
         self.clean_tokens = []
         for token in raw_tokens:
