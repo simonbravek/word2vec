@@ -16,7 +16,6 @@ def main() -> None:
     corpus_vocabulary = CorpusVocabulary(
         chain(brown.words(), reuters.words(), gutenberg.words())
     )
-
     w2v_trainer = Word2VecTrainer(corpus_vocabulary)
     w2v_trainer.train(cfg.EPOCHS)
 

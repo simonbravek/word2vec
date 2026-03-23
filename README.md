@@ -82,6 +82,7 @@ Notes on Performance
 --------------------
 
 There is a separate `numba` branch where I experimented with speeding up the training loop using Numba (reported ~10x improvement).
+Note that the branch is under development.
 
 References
 ----------

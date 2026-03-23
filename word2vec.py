@@ -95,6 +95,14 @@ class Word2VecTrainer:
         batch_count = 0
         word_count = 0
 
+        # Precompute total_words across ALL epochs (respecting subsampling),
+        # without changing the actual training RNG stream.
+        rng_state = cfg.RNG.bit_generator.state
+        total_words = 0
+        for _ in range(epochs):
+            total_words += len(self.corpus_vocabulary.subsample())
+        cfg.RNG.bit_generator.state = rng_state
+
         for _ in tqdm(range(epochs), leave=False):
             training_words = self.corpus_vocabulary.subsample()
             total_words = max(1, epochs * len(training_words))
