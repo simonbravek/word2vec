@@ -1,19 +1,23 @@
 import re
 from collections import Counter
-from itertools import chain
 from typing import Generator
 
 import matplotlib.pyplot as plt
 import numpy as np
-from nltk.corpus import brown, gutenberg, reuters
 from numba import njit
 from tqdm import tqdm
 
-from config import *
+import config as cfg
+
+ONE = np.float32(1.0)
 
 
 # the ' problen to solve I'm
 class CorpusVocabulary:
+    """
+    Prepares the whole corpus into the data form I need
+    """
+
     def __init__(self, raw_tokens, max_size: int = 10_000, unk_token: str = "<UNK>"):
         valid_characters = re.compile(r"^[a-z']+$")
         all_counts = Counter()
@@ -51,34 +55,38 @@ class CorpusVocabulary:
         self.training_words_length = len(self.training_words)
 
         # Negative subsampling
-        normalised_counts = np.power(self.counts, np.float32(LINEARISER_POWER))
+        normalised_counts = np.power(self.counts, np.float32(cfg.LINEARISER_POWER))
         self.cdf = np.cumsum(normalised_counts / normalised_counts.sum())
         self.cdf[-1] = ONE
 
     # Subsampling to eliminate frequent words randomly
     # Could be done once, during every epoch or each iteration to improve data diversity
-    def subsample(self, threshold=SUBSAMPLING_THRESHOLD):
+    def subsample(self, threshold=cfg.SUBSAMPLING_THRESHOLD):
         frequencies = self.counts / self.counts.sum()
         # No need for max(0, p) as the negative result does not break the logic
         probabilities = ONE - np.sqrt(threshold / frequencies)
         mask = (
-            RNG.random(self.encoded_words.size, dtype=np.float32)
+            cfg.RNG.random(self.encoded_words.size, dtype=np.float32)
             > probabilities[self.encoded_words]
         )
         return self.encoded_words[mask]
 
 
 class Word2VecTrainer:
+    """
+    Skip-gram with negative sampling
+    """
+
     def __init__(self, CorpVocab: CorpusVocabulary):
 
         self.CorpVocab = CorpVocab
 
-        self.w_in = np.float32(0.01) * RNG.standard_normal(
-            (CorpVocab.vocab_length, VECTOR_DIM), dtype=np.float32
+        self.w_in = np.float32(0.01) * cfg.RNG.standard_normal(
+            (CorpVocab.vocab_length, cfg.VECTOR_DIM), dtype=np.float32
         )
 
-        self.w_out = np.float32(0.01) * RNG.standard_normal(
-            (CorpVocab.vocab_length, VECTOR_DIM), dtype=np.float32
+        self.w_out = np.float32(0.01) * cfg.RNG.standard_normal(
+            (CorpVocab.vocab_length, cfg.VECTOR_DIM), dtype=np.float32
         )
 
         self.loss_history = []
@@ -97,11 +105,13 @@ class Word2VecTrainer:
                 # Linear learning-rate decay (word2vec uses a linear schedule).
                 # Mikolov et al., 2013.
                 progress = np.float32(word_count / total_words)
-                lr = np.maximum(MIN_LEARNING_RATE, LEARNING_RATE * (ONE - progress))
+                lr = np.maximum(
+                    cfg.MIN_LEARNING_RATE, cfg.LEARNING_RATE * (ONE - progress)
+                )
 
                 center = training_words[i]
                 # Use MAX_WINDOW (context size), not NEGATIVE_CONTEXT (negative samples).
-                window = RNG.integers(1, MAX_WINDOW + 1)
+                window = cfg.RNG.integers(1, cfg.MAX_WINDOW + 1)
                 left = max(0, i - window)
                 right = min(len(training_words), i + window + 1)
                 for j in range(left, right):
@@ -110,7 +120,7 @@ class Word2VecTrainer:
 
                     target = training_words[j]
                     negs = sample_negatives(
-                        NEGATIVE_CONTEXT, (center, target), self.CorpVocab.cdf
+                        cfg.NEGATIVE_CONTEXT, (center, target), self.CorpVocab.cdf
                     )
 
                     # Forward pass
@@ -137,7 +147,7 @@ class Word2VecTrainer:
                     updates += 1
                     batch_loss_sum += float(loss)
                     batch_count += 1
-                    if batch_count == PLOT_BATCH:
+                    if batch_count == cfg.PLOT_BATCH:
                         self.loss_history.append(
                             np.float32(batch_loss_sum / batch_count)
                         )
@@ -154,11 +164,11 @@ class Word2VecTrainer:
 
 def sample_negatives(K, forbid_ids, cdf):
     center, target = forbid_ids
-    negs = np.searchsorted(cdf, RNG.random(K, dtype=np.float32)).astype(np.int32)
+    negs = np.searchsorted(cdf, cfg.RNG.random(K, dtype=np.float32)).astype(np.int32)
     bad = (negs == center) | (negs == target)
     while bad.any():
         negs[bad] = np.searchsorted(
-            cdf, RNG.random(bad.sum(), dtype=np.float32)
+            cdf, cfg.RNG.random(bad.sum(), dtype=np.float32)
         ).astype(np.int32)
         bad = (negs == center) | (negs == target)
     return negs
@@ -180,7 +190,7 @@ def softplus(x):
     return np.logaddexp(np.float32(0.0), x)
 
 
-def save_weights(filename, vocab, weights, vector_dim=VECTOR_DIM):
+def save_weights(filename, vocab, weights, vector_dim=cfg.VECTOR_DIM):
     """
     filename: 'embeddings.txt'
     vocab: list of words in the order they appear in the weight matrix
