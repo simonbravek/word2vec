@@ -3,13 +3,12 @@ name = "word2vec"
 version = "0.1.0"
 description = "Skip-gram, negative sampling word2vec implementation. "
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = "3.14"
 dependencies = [
-    "matplotlib==3.10.8",
-    "nltk==3.9.3",
-    "numpy==2.4.3",
-    "pathlib==1.0.1",
-    "tqdm==4.67.3",
+    "numpy>=1.26,<3",
+    "nltk>=3.9,<4",
+    "tqdm>=4.66,<5",
+    "matplotlib>=3.8,<4",
 ]
 
 [build-system]

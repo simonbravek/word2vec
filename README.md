@@ -29,7 +29,7 @@ The default training corpus is built from these NLTK corpora:
 
 Download the datasets for training using:
 ```bash
-source .venv/bin/activate.sh
+source .venv/bin/activate
 python3 -c "import nltk; nltk.download('brown'); nltk.download('reuters'); nltk.download('gutenberg')"
 python3 main.py
 ```
@@ -43,7 +43,7 @@ Token preprocessing in `word2vec.py`:
 Setup
 -----------------------
 
-This project targets Python 3.11+.
+This project targets Python 3.14.
 
 ### Option A: Install with `uv` (fast, uses `uv.lock`)
 
@@ -55,7 +55,8 @@ uv sync
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python3 -m pip install -e 
+python -m pip install -U pip
+python -m pip install .
 ```
 
 Outputs
