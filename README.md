@@ -1,1 +1,103 @@
-There is a second branch called numba where I have experimented with speeding up the training loop and have got 10x improvement. 
+Word2Vec (NumPy)
+===============
+
+Pure-NumPy implementation of Word2Vec training (skip-gram with negative sampling).
+
+This repository is intentionally small and focused: it implements the optimization procedure end-to-end (forward pass, loss, gradients, parameter updates) without using PyTorch/TensorFlow or other ML frameworks.
+
+What It Trains
+-------------
+
+- Model: Skip-gram with negative sampling (SGNS)
+- Parameters: input embeddings `w_in` and output embeddings `w_out` (both `float32`)
+- Loss: negative sampling objective (implemented via a numerically stable softplus form)
+- Negative sampling: unigram distribution with exponent 0.75 (configurable)
+- Subsampling: frequent-word subsampling (configurable)
+
+Dataset (NLTK Corpora)
+----------------------
+
+The default training corpus is built from these NLTK corpora:
+
+- Brown
+- Reuters
+- Gutenberg
+
+`main.py` loads tokens using `nltk.corpus.{brown,reuters,gutenberg}.words()` and concatenates them.
+
+Token preprocessing in `word2vec.py`:
+
+- lowercasing + `strip()`
+- keeps only tokens matching `^[a-z']+$`
+- keeps the top `max_size - 1` tokens by frequency and maps the rest to `<UNK>`
+
+Reproducibility / Setup
+-----------------------
+
+1) Create and activate a virtual environment (example):
+
+```bash
+python -m venv venv
+source venv/bin/activate
+```
+
+2) Install dependencies:
+
+```bash
+python -m pip install -U pip
+python -m pip install numpy nltk tqdm matplotlib
+```
+
+3) Download required NLTK corpora:
+
+```bash
+python -c "import nltk; nltk.download('brown'); nltk.download('reuters'); nltk.download('gutenberg')"
+```
+
+4) Create the output directory (it is gitignored):
+
+```bash
+mkdir -p output
+```
+
+5) Run training:
+
+```bash
+python main.py
+```
+
+Outputs
+-------
+
+Training writes artifacts into `output/` (not committed to git):
+
+- `output/vectors.txt`: learned input embeddings (`w_in`) in a text format (header: `num_words vector_dim`)
+- `output/loss_history.txt`: batch-averaged loss values written line-by-line
+- `output/loss_plot.png`: plot of loss vs total update steps
+
+Project Structure
+-----------------
+
+- `task.md`: original task statement
+- `main.py`: builds the dataset (NLTK corpora) and runs training
+- `config.py`: hyperparameters and output paths
+- `word2vec.py`:
+  - `CorpusVocabulary`: vocabulary building, token cleaning, subsampling distribution
+  - `Word2VecTrainer`: SGNS training loop (forward/loss/gradients/updates)
+  - helpers: negative sampling, `sigmoid`, `softplus`, save/plot utilities
+
+Notes on Performance
+--------------------
+
+There is a separate `numba` branch where I experimented with speeding up the training loop using Numba (reported ~10x improvement).
+
+References
+----------
+
+- Tomas Mikolov, Kai Chen, Greg Corrado, and Jeffrey Dean.
+  "Efficient Estimation of Word Representations in Vector Space." arXiv:1301.3781 (2013).
+  https://arxiv.org/abs/1301.3781
+
+- Tomas Mikolov, Ilya Sutskever, Kai Chen, Greg Corrado, and Jeffrey Dean.
+  "Distributed Representations of Words and Phrases and their Compositionality." arXiv:1310.4546 (2013).
+  https://arxiv.org/abs/1310.4546

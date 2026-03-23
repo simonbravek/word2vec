@@ -4,7 +4,6 @@ from typing import Generator
 
 import matplotlib.pyplot as plt
 import numpy as np
-from numba import njit
 from tqdm import tqdm
 
 import config as cfg
