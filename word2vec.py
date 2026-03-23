@@ -15,7 +15,7 @@ class CorpusVocabulary:
     Prepares the whole corpus into the data form I need
     """
 
-    def __init__(self, raw_tokens, max_size: int = 10_000, unk_token: str = "<UNK>"):
+    def __init__(self, raw_tokens, max_size: int = 10_000):
         valid_characters = re.compile(r"^[a-z]+(?:'[a-z]+)*$")
         all_counts = Counter()
         self.clean_tokens = []
@@ -28,7 +28,7 @@ class CorpusVocabulary:
         # Limit vocab and add the unknown token.
         self.vocab, counts = map(list, zip(*all_counts.most_common(max_size - 1)))
         unk_count = sum(all_counts.values()) - sum(counts)
-        self.vocab = [unk_token] + self.vocab
+        self.vocab = [cfg.UNKNOWN_TOKEN] + self.vocab
         self.vocab_length = len(self.vocab)
         counts = [unk_count] + counts
         self.counts = np.asarray(counts, dtype=np.int32)
@@ -43,7 +43,7 @@ class CorpusVocabulary:
         # Create the encoded words (list of ids)
         self.encoded_words = np.fromiter(
             (
-                self.word_to_id.get(token, self.word_to_id[unk_token])
+                self.word_to_id.get(token, self.word_to_id[cfg.UNKNOWN_TOKEN])
                 for token in self.clean_tokens
             ),
             dtype=np.int32,
@@ -113,14 +113,13 @@ class Word2VecTrainer:
                 lr = np.maximum(
                     cfg.MIN_LEARNING_RATE, cfg.LEARNING_RATE * (ONE - progress)
                 )
-
+                # Negative sampling
                 center = training_words[i]
-                # Use MAX_WINDOW (context size), not NEGATIVE_CONTEXT (negative samples).
                 window = cfg.RNG.integers(1, cfg.MAX_WINDOW + 1)
                 left = max(0, i - window)
                 right = min(len(training_words), i + window + 1)
                 for j in range(left, right):
-                    if j == i:
+                    if j == i or training_words[j] == 0:
                         continue
 
                     target = training_words[j]

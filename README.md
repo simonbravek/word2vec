@@ -78,11 +78,24 @@ Project Structure
   - `Word2VecTrainer`: SGNS training loop (forward/loss/gradients/updates)
   - helpers: negative sampling, `sigmoid`, `softplus`, save/plot utilities
 
+Tests
+-----
+Note that most of the tests were Ai generated to spare my own time. I have tested them and they seem working fine. 
+More information about the tests in `docs/tests.md`
+
+
 Notes on Performance
 --------------------
 
 There is a separate `numba` branch where I experimented with speeding up the training loop using Numba (reported ~10x improvement).
 Note that the branch is under development.
+
+Future improvements
+-------------------
+
+There is a significant performance benefit in using Numba JIT on the CPU.
+Other alternative I have in mind it using TensorFlow on GPU with tensors and create the program so that it could do lots of computations in paralell. 
+
 
 References
 ----------
