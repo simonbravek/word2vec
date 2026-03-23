@@ -55,7 +55,7 @@ uv sync
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install $(python -c "import tomllib, pathlib; d=tomllib.loads(pathlib.Path('pyproject.toml').read_text()); print(' '.join(d['project']['dependencies']))")
+python3 -m pip install $(python -c "import tomllib, pathlib; d=tomllib.loads(pathlib.Path('pyproject.toml').read_text()); print(' '.join(d['project']['dependencies']))")
 ```
 
 Outputs
