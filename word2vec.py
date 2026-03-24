@@ -12,47 +12,46 @@ ONE = np.float32(1.0)
 
 class CorpusVocabulary:
     """
-    Prepares the whole corpus into the data form I need
+    Parses and encodes corpus sentences into training form.
+
+    Input: sentences generator, eg. from nltk
     """
 
     def __init__(self, sentences, max_size: int = 10_000):
         valid_characters = re.compile(r"^[a-z]+(?:'[a-z]+)*$")
+
+        all_tokens_flat = []
+        sentence_pointers = [0]  # Starts at index 0
         all_counts = Counter()
-        self.clean_tokens = []
-        for sentence in sensetnces: 
 
-        for token in raw_tokens:
-            token = token.strip().lower()
-            if valid_characters.match(token):
-                self.clean_tokens.append(token)
-                all_counts[token] += 1
+        for sentence in sentences:
+            valid_count_in_this_sentence = 0
+            for token in sentence:
+                token = token.strip().lower()
+                if valid_characters.match(token):
+                    all_tokens_flat.append(token)
+                    all_counts[token] += 1
+                    valid_count_in_this_sentence += 1
 
-        # Limit vocab and add the unknown token.
-        self.vocab, counts = map(list, zip(*all_counts.most_comon(max_size - 1)))
-        unk_count = sum(all_counts.values()) - sum(counts)
-        self.vocab = [cfg.SENTENCE_TOKEN] + self.vocab
+            # The next sentence starts where this one ends
+            new_pointer = sentence_pointers[-1] + valid_count_in_this_sentence
+            sentence_pointers.append(new_pointer)
+
+        # Limit vocab
+        self.vocab, counts = map(list, zip(*all_counts.most_common(max_size)))
         self.vocab_length = len(self.vocab)
-        counts = [unk_count] + counts
         self.counts = np.asarray(counts, dtype=np.int32)
 
         # Generate mapping
-        self.id_to_word = []
-        self.word_to_id = {}
+        id_to_word = []
+        word_to_id = {}
         for index, word in enumerate(self.vocab):
-            self.id_to_word.append(word)
-            self.word_to_id[word] = index
+            id_to_word.append(word)
+            word_to_id[word] = index
 
         # Create the encoded words (list of ids)
-        self.encoded_words = np.fromiter(
-            (
-                self.word_to_id[token]
-                for token in self.clean_tokens
-                if token in self.word_to_id
-            ),
-            dtype=np.int32,
-        )
-        self.training_words = self.encoded_words
-        self.training_words_length = len(self.training_words)
+        self.all_tokens_encoded = [word_to_id[token] for token in all_tokens_flat]
+        self.training_sentences = self.all_tokens_encoded
 
         # Negative subsampling
         normalised_counts = np.power(self.counts, np.float32(cfg.LINEARISER_POWER))
@@ -61,12 +60,12 @@ class CorpusVocabulary:
 
     # Subsampling to eliminate frequent words randomly
     # Could be done once, during every epoch or each iteration to improve data diversity
-    def subsample(self, threshold=cfg.SUBSAMPLING_THRESHOLD):
+    def subsample(self):
         frequencies = self.counts / self.counts.sum()
         # No need for max(0, p) as the negative result does not break the logic
-        probabilities = ONE - np.sqrt(threshold / frequencies)
+        probabilities = ONE - np.sqrt(cfg.SUBSAMPLING_THRESHOLD / frequencies)
         mask = (
-            cfg.RNG.random(self.encoded_words.size, dtype=np.float32)
+            cfg.RNG.random(self.all_tokens_encoded.size, dtype=np.float32)
             > probabilities[self.encoded_words]
         )
         return self.encoded_words[mask]
