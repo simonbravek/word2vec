@@ -14,7 +14,7 @@ from word2vec import (
 
 def main() -> None:
     corpus_vocabulary = CorpusVocabulary(
-        chain(brown.words(), reuters.words(), gutenberg.words())
+        chain(brown.sents(), reuters.sents(), gutenberg.sents())
     )
     w2v_trainer = Word2VecTrainer(corpus_vocabulary)
     w2v_trainer.train(cfg.EPOCHS)

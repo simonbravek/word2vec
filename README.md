@@ -94,7 +94,6 @@ Future improvements
 -------------------
 
 There is a significant performance benefit in using Numba JIT on the CPU.
-Other alternative I have in mind it using TensorFlow on GPU with tensors and create the program so that it could do lots of computations in paralell. 
 
 
 References

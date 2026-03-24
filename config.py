@@ -17,4 +17,3 @@ LEARNING_RATE = np.float32(0.05)
 MIN_LEARNING_RATE = np.float32(0.0001)
 LINEARISER_POWER = np.float32(0.75)
 RNG = np.random.default_rng(0)
-SENTENCE_TOKEN = "</s>"

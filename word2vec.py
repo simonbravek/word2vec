@@ -15,10 +15,12 @@ class CorpusVocabulary:
     Prepares the whole corpus into the data form I need
     """
 
-    def __init__(self, raw_tokens, max_size: int = 10_000):
+    def __init__(self, sentences, max_size: int = 10_000):
         valid_characters = re.compile(r"^[a-z]+(?:'[a-z]+)*$")
         all_counts = Counter()
         self.clean_tokens = []
+        for sentence in sensetnces: 
+
         for token in raw_tokens:
             token = token.strip().lower()
             if valid_characters.match(token):
@@ -26,9 +28,9 @@ class CorpusVocabulary:
                 all_counts[token] += 1
 
         # Limit vocab and add the unknown token.
-        self.vocab, counts = map(list, zip(*all_counts.most_common(max_size - 1)))
+        self.vocab, counts = map(list, zip(*all_counts.most_comon(max_size - 1)))
         unk_count = sum(all_counts.values()) - sum(counts)
-        self.vocab = [cfg.UNKNOWN_TOKEN] + self.vocab
+        self.vocab = [cfg.SENTENCE_TOKEN] + self.vocab
         self.vocab_length = len(self.vocab)
         counts = [unk_count] + counts
         self.counts = np.asarray(counts, dtype=np.int32)
@@ -43,8 +45,9 @@ class CorpusVocabulary:
         # Create the encoded words (list of ids)
         self.encoded_words = np.fromiter(
             (
-                self.word_to_id.get(token, self.word_to_id[cfg.UNKNOWN_TOKEN])
+                self.word_to_id[token]
                 for token in self.clean_tokens
+                if token in self.word_to_id
             ),
             dtype=np.int32,
         )
