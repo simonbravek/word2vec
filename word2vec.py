@@ -3,6 +3,7 @@ from collections import Counter
 
 import matplotlib.pyplot as plt
 import numpy as np
+import numpy.typing as npt
 from tqdm import tqdm
 
 import config as cfg
@@ -21,7 +22,7 @@ class CorpusVocabulary:
         valid_characters = re.compile(r"^[a-z]+(?:'[a-z]+)*$")
 
         all_tokens_flat = []
-        sentence_pointers = [0]  # Starts at index 0
+        sentence_pointers = [0]
         all_counts = Counter()
 
         for sentence in sentences:
@@ -37,6 +38,7 @@ class CorpusVocabulary:
             new_pointer = sentence_pointers[-1] + valid_count_in_this_sentence
             sentence_pointers.append(new_pointer)
 
+        self.sentence_pointers = sentence_pointers
         # Limit vocab
         self.vocab, counts = map(list, zip(*all_counts.most_common(max_size)))
         self.vocab_length = len(self.vocab)
@@ -50,13 +52,18 @@ class CorpusVocabulary:
             word_to_id[word] = index
 
         # Create the encoded words (list of ids)
-        self.all_tokens_encoded = [word_to_id[token] for token in all_tokens_flat]
-        self.training_sentences = self.all_tokens_encoded
+        self.encoded_tokens = np.fromiter(
+            (word_to_id[token] for token in all_tokens_flat if token in self.vocab),
+            dtype=np.int32,
+        )
+        self.training_sentences = self.encoded_tokens
 
         # Negative subsampling
         normalised_counts = np.power(self.counts, np.float32(cfg.LINEARISER_POWER))
         self.cdf = np.cumsum(normalised_counts / normalised_counts.sum())
         self.cdf[-1] = ONE
+        self.word_to_id = word_to_id
+        self.id_to_word = id_to_word
 
     # Subsampling to eliminate frequent words randomly
     # Could be done once, during every epoch or each iteration to improve data diversity
@@ -65,15 +72,15 @@ class CorpusVocabulary:
         # No need for max(0, p) as the negative result does not break the logic
         probabilities = ONE - np.sqrt(cfg.SUBSAMPLING_THRESHOLD / frequencies)
         mask = (
-            cfg.RNG.random(self.all_tokens_encoded.size, dtype=np.float32)
-            > probabilities[self.encoded_words]
+            cfg.RNG.random(self.encoded_tokens.size, dtype=np.float32)
+            > probabilities[self.encoded_tokens]
         )
-        return self.encoded_words[mask]
+        return self.encoded_tokens[mask]
 
 
 class Word2VecTrainer:
     """
-    Skip-gram with negative sampling
+    Skip-gram with negative sampling.
     """
 
     def __init__(self, corpus_vocabulary: CorpusVocabulary):
@@ -87,7 +94,6 @@ class Word2VecTrainer:
         self.w_out = np.float32(0.01) * cfg.RNG.standard_normal(
             (self.corpus_vocabulary.vocab_length, cfg.VECTOR_DIM), dtype=np.float32
         )
-
         self.loss_history = []
         self.iterations = []
 
@@ -95,79 +101,93 @@ class Word2VecTrainer:
         updates = 0
         batch_loss_sum = np.float64(0.0)
         batch_count = 0
-        word_count = 0
-
-        # Precompute total_words across ALL epochs (respecting subsampling),
-        # without changing the actual training RNG stream.
-        rng_state = cfg.RNG.bit_generator.state
-        total_words = 0
-        for _ in range(epochs):
-            total_words += len(self.corpus_vocabulary.subsample())
-        cfg.RNG.bit_generator.state = rng_state
-
+        words_count = 0
+        loss_history = []
+        iterations = []
+        s = 0
         for _ in tqdm(range(epochs), leave=False):
             training_words = self.corpus_vocabulary.subsample()
-            total_words = max(1, epochs * len(training_words))
+
             for i in tqdm(range(len(training_words)), leave=False):
-                # Linear learning-rate decay (word2vec uses a linear schedule).
-                # Mikolov et al., 2013.
-                progress = np.float32(word_count / total_words)
+                # Linear learning-rate decay
+                # Heuristics for the subsampling should be enough
+                progress = np.float32(
+                    max(1, words_count / (len(training_words) * epochs))
+                )
                 lr = np.maximum(
                     cfg.MIN_LEARNING_RATE, cfg.LEARNING_RATE * (ONE - progress)
                 )
-                # Negative sampling
-                center = training_words[i]
+
+                # Skip-gram
                 window = cfg.RNG.integers(1, cfg.MAX_WINDOW + 1)
-                left = max(0, i - window)
-                right = min(len(training_words), i + window + 1)
+                s = 0
+                while self.corpus_vocabulary.sentence_pointers[s] < i:
+                    s += 1
+
+                left = max(self.corpus_vocabulary.sentence_pointers[s], i - window)
+                right = min(
+                    self.corpus_vocabulary.sentence_pointers[s + 1] - 1, i + window + 1
+                )
+                if s == len(self.corpus_vocabulary.sentence_pointers):
+                    right = len(self.corpus_vocabulary.sentence_pointers)
+
                 for j in range(left, right):
-                    if j == i or training_words[j] == 0:
+                    if j == i:
                         continue
 
-                    target = training_words[j]
-                    negs = sample_negatives(
-                        cfg.NEGATIVE_CONTEXT,
-                        (center, target),
+                    self.w_in, self.w_out, loss = forward_pass(
+                        training_words[j],
+                        training_words[i],
+                        self.w_in,
+                        self.w_out,
                         self.corpus_vocabulary.cdf,
+                        lr,
                     )
-
-                    # Forward pass
-                    pos_score = self.w_in[center] @ self.w_out[target]
-                    neg_scores = self.w_in[center] @ self.w_out[negs].T
-                    s = sigmoid(pos_score)
-                    n = sigmoid(neg_scores)
-
-                    # Negative sampling loss (Mikolov et al., 2013)
-                    # -log sigma(pos) - sum log sigma(-neg)
-                    # = softplus(-pos) + sum softplus(neg)
-                    loss = softplus(-pos_score) + softplus(neg_scores).sum()
-
-                    pos_out_grad = lr * (s - ONE) * self.w_in[center]
-                    neg_out_grad = lr * np.outer(n, self.w_in[center])
-                    pos_in_grad = lr * (
-                        (s - ONE) * self.w_out[target] + n @ self.w_out[negs]
-                    )
-
-                    self.w_out[target] -= pos_out_grad
-                    np.subtract.at(self.w_out, negs, neg_out_grad)
-                    self.w_in[center] -= pos_in_grad
 
                     updates += 1
-                    batch_loss_sum += float(loss)
+                    batch_loss_sum += loss
                     batch_count += 1
                     if batch_count == cfg.PLOT_BATCH:
-                        self.loss_history.append(
-                            np.float32(batch_loss_sum / batch_count)
-                        )
-                        self.iterations.append(updates)
+                        loss_history.append(np.float32(batch_loss_sum / batch_count))
+                        iterations.append(updates)
                         batch_loss_sum = np.float64(0.0)
                         batch_count = 0
 
-                word_count += 1
+                words_count += 1
 
             if batch_count:
-                self.loss_history.append(np.float32(batch_loss_sum / batch_count))
-                self.iterations.append(updates)
+                loss_history.append(np.float32(batch_loss_sum / batch_count))
+                iterations.append(updates)
+
+            self.loss_history = loss_history
+            self.iterations = iterations
+
+
+def forward_pass(target, center, w_in, w_out, cdf, lr):
+    negs = sample_negatives(
+        cfg.NEGATIVE_CONTEXT,
+        (center, target),
+        cdf,
+    )
+    pos_score = w_in[center] @ w_out[target]
+    neg_scores = w_in[center] @ w_out[negs].T
+    s = sigmoid(pos_score)
+    n = sigmoid(neg_scores)
+
+    # Negative sampling loss (Mikolov et al., 2013)
+    # -log sigma(pos) - sum log sigma(-neg)
+    # = softplus(-pos) + sum softplus(neg)
+    loss = softplus(-pos_score) + softplus(neg_scores).sum()
+
+    pos_out_grad = lr * (s - ONE) * w_in[center]
+    neg_out_grad = lr * np.outer(n, w_in[center])
+    pos_in_grad = lr * ((s - ONE) * w_out[target] + n @ w_out[negs])
+
+    w_out[target] -= pos_out_grad
+    np.subtract.at(w_out, negs, neg_out_grad)
+    w_in[center] -= pos_in_grad
+
+    return w_in, w_out, loss
 
 
 def sample_negatives(K, forbid_ids, cdf):
@@ -182,18 +202,25 @@ def sample_negatives(K, forbid_ids, cdf):
     return negs
 
 
-def sigmoid(x):
-    # Numerically stable sigmoid for float32.
-    x = np.asarray(x, dtype=np.float32)
-    out = np.empty_like(x, dtype=np.float32)
+def sigmoid(x: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
+    # Create the output array with the same type as the input
+    out = np.empty_like(x)
+
+    # Masking for stability
     pos = x >= 0
+    neg = ~pos  # Pre-calculating the inverse mask is slightly cleaner
+
+    # Positive case: 1 / (1 + exp(-x))
     out[pos] = ONE / (ONE + np.exp(-x[pos]))
-    expx = np.exp(x[~pos])
-    out[~pos] = expx / (ONE + expx)
+
+    # Negative case: exp(x) / (1 + exp(x))
+    expx = np.exp(x[neg])
+    out[neg] = expx / (ONE + expx)
+
     return out
 
 
-def softplus(x):
+def softplus(x: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
     # Stable: log(1 + exp(x))
     return np.logaddexp(np.float32(0.0), x)
 
